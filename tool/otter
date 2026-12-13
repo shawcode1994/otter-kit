@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# 水獭家族唯一 CLI（位于独立仓 otter-kit/tool/otter）。
+# App 内通过 ./tool/otter <命令> 代理调用（cwd=App 根，读 otter.json）。
+#
+# 真相库（otter-library）
+#   lib export|brand|publish|pull
+#   publish --bump          仅涨 libraryBuild（OSS 素材世代，≠ App build）
+#   publish --version X.Y.Z 对齐 libraryVersion
+#   publish --delete-stale  清理 OSS 遗留/过期对象
+# 片子（otter-films）
+#   film pull <app> | film ingest <app>
+# App
+#   assets [pull|check] [brand|expr|all] [full]
+#   package | notarize | release | ship
+# 官网（otter-site）
+#   site publish [--dry] [--full] [--delete-stale]
+#   site demo|shots|art|promo|all
+# 发版枢纽
+#   publish|mirror|status|ci-upload|launch
+# 契约
+#   check [App根]
+# 文档：docs/FAMILY.md
+set -euo pipefail
+T="$(cd "$(dirname "$0")" && pwd)"
+cmd="${1:-}"
+[[ $# -gt 0 ]] && shift
+case "$cmd" in
+  check)     exec python3 "$T/check.py" "$@" ;;
+  lib)
+    sub="${1:-}"; [[ $# -gt 0 ]] && shift
+    case "$sub" in
+      export)  exec python3 "$T/export.py" "$@" ;;
+      brand)   exec python3 "$T/brand_build.py" "$@" ;;
+      publish) exec python3 "$T/sync_oss.py" library publish "$@" ;;
+      pull)    exec python3 "$T/sync_oss.py" library pull "$@" ;;
+      *) echo "用法：otter lib export|brand|publish|pull" >&2; exit 1 ;;
+    esac
+    ;;
+  film)
+    exec python3 "$T/film.py" "$@"
+    ;;
+  assets)
+    if [[ $# -eq 0 ]]; then set -- pull; fi
+    exec python3 "$T/app/assets.py" "$@" .
+    ;;
+  package)   exec bash "$T/app/package.sh" "$@" ;;
+  notarize)  exec bash "$T/app/notarize.sh" "$@" ;;
+  release)   exec bash "$T/app/release.sh" "$@" ;;
+  site)
+    sub="${1:-}"; [[ $# -gt 0 ]] && shift
+    case "$sub" in
+      publish) exec python3 "$T/sync_site.py" "$@" ;;
+      demo|shots|art|promo|all|"")
+        if [[ -n "$sub" ]]; then set -- "$sub" "$@"; fi
+        exec python3 "$T/app/site.py" "$@"
+        ;;
+      *) echo "用法：otter site publish | otter site [demo|shots|art|promo|all]" >&2; exit 1 ;;
+    esac
+    ;;
+  ship)      exec python3 "$T/release/ship.py" . "$@" ;;
+  launch)    exec python3 "$T/release/launch.py" "$@" ;;
+  publish|mirror|status)
+             exec python3 "$T/release/release.py" "$cmd" "$@" ;;
+  ci-upload) exec python3 "$T/release/ci_upload.py" "$@" ;;
+  ""|help|-h|--help)
+             sed -n '2,23p' "$0" ;;
+  *)         echo "未知命令：${cmd}（./tool/otter help）" >&2; exit 1 ;;
+esac
